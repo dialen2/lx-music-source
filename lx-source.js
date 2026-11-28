@@ -1,5 +1,5 @@
 /*!
- * @name 多线聚合音源
+ * @name Dialen音源
  * @description 按平台实测优选的多线回退音源：每条播放链接交付前先验真（状态/类型/大小对时长），拒绝占位与试听片段
  * @version v1.0.0
  * @author Dialen
