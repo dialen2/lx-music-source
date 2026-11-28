@@ -1,13 +1,14 @@
 /*!
  * @name Dialen音源
  * @description 按平台实测优选的多线回退音源：每条播放链接交付前先验真（状态/类型/大小对时长），拒绝占位与试听片段
- * @version v1.0.0
+ * @version v1.0.1
+ * @lastUpdate 2026-11-28
  * @author Dialen
  * @license 仅供学习交流，请支持正版
  *
  * 线路构成（2026-11-28 实测优选）：
  *  网易 wy：GD Studio → wwwweb → 康旗 Song_V1 → oiapi → 青椒 Song_V1；歌词/封面走 GD
- *  QQ  tx：讯飞思专用接口（当前唯一实测可用的无密钥通道，返回 128k 流，高音质请求自动降级）
+ *  QQ  tx：填入自己的 QQ 音乐 Cookie 时优先走官方 vkey 出票（支持高音质，失败自动回退）→ 讯飞思专用接口（无密钥通道，返回 128k 流，高音质请求自动降级）
  *  酷我 kw：酷我官方 mobi 直连（国内出口）→ wwwweb → 念心 nxinxz 跳转线
  *  酷狗 kg：星海后端（主域 → 备用域，均需自生成设备令牌，无密钥）
  *  咪咕 mg：星海后端 → xcvts 关键词线（两条均为尽力而为，咪咕是当前全生态最弱平台）
@@ -22,6 +23,10 @@ const CACHE_TTL = 15 * 60 * 1000;  // 已验真链接缓存时长
 const CACHE_RECHECK = 30 * 1000;   // 缓存超过此时长后再次验真
 const COOLDOWN_MS = 45 * 1000;     // 线路连续失败后的冷却时长
 const MAX_CACHE = 128;
+
+// 自己的 QQ 音乐 Cookie（可选）：填入网页版 y.qq.com 登录后的整串 Cookie，可解锁 tx 高音质；
+// 留空则 tx 只走无密钥线。Cookie 只保存在本地，不要外传或提交到公开仓库。
+const TX_COOKIE = '';
 
 // ==================== 平台与音质 ====================
 const PLATFORM_NAMES = { wy: '网易云音乐', tx: 'QQ音乐', kw: '酷我音乐', kg: '酷狗音乐', mg: '咪咕音乐' };
@@ -196,6 +201,41 @@ async function txXunhuisi(mid) {
   if (resp.statusCode !== 200 || typeof u !== 'string' || !/^https?:\/\//.test(u)) throw new Error('讯飞思无可用歌曲');
   return u;
 }
+function txCookieField(name) {
+  if (!TX_COOKIE) return '';
+  for (const part of TX_COOKIE.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+  }
+  return '';
+}
+const TX_FILE_MAP = { '128k': ['M500', '.mp3'], '320k': ['M800', '.mp3'], 'flac': ['F000', '.flac'], 'hires': ['F000', '.flac'] };
+// 官方 vkey 出票线：仅在填了自己的 Cookie 时启用；任何失败都抛错，由回退链静默落到下一条线
+async function txVkey(mid, quality) {
+  const uin = txCookieField('wxuin');
+  const authst = txCookieField('qm_keyst');
+  if (!uin || !authst) throw new Error('未配置可用的 TX Cookie');
+  const fileParts = TX_FILE_MAP[quality] || TX_FILE_MAP['128k'];
+  const guid = String(Math.floor(1000000000 + Math.random() * 9000000000));
+  const resp = await httpFetch('https://u.y.qq.com/cgi-bin/musicu.fcg', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Referer: 'https://y.qq.com/', Cookie: TX_COOKIE },
+    body: JSON.stringify({
+      req_1: {
+        module: 'vkey.GetVkeyServer',
+        method: 'CgiGetVkey',
+        param: { guid, songmid: [mid], songtype: [0], uin, loginflag: 1, platform: '20', filename: [fileParts[0] + mid + fileParts[1]] },
+      },
+      comm: { uin: Number(uin) || 0, format: 'json', ct: 24, cv: 0, authst },
+    }),
+  });
+  const r1 = resp.body && resp.body.req_1;
+  if (!r1 || r1.code !== 0) throw new Error('vkey 出票失败 code=' + (r1 ? r1.code : '无响应'));
+  const data = r1.data || {};
+  const info = data.midurlinfo && data.midurlinfo[0];
+  if (!info || !info.purl || !data.sip || !data.sip[0]) throw new Error('vkey 未出票（purl 为空）');
+  return data.sip[0] + info.purl;
+}
 
 // ==================== 酷我 kw ====================
 async function kwOfficial(rid, quality, host, source) {
@@ -233,7 +273,7 @@ function xhToken() {
 async function xhBackend(host, source, params) {
   const query = Object.keys(params).map(k => `${encodeURIComponent(k)}=${encodeURIComponent(params[k])}`).join('&');
   const resp = await httpFetch(`https://${host}/lx/api/?${query}`, {
-    headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.0' },
+    headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.1' },
   });
   if (resp.statusCode === 429) { const e = new Error('星海后端限额'); e.limited = true; throw e; }
   if (resp.statusCode !== 200 || !resp.body || resp.body.code !== 200 || typeof resp.body.url !== 'string' || !/^https?:\/\//.test(resp.body.url)) {
@@ -284,8 +324,12 @@ function buildChain(source, info, quality) {
       chain.push({ key: 'wy-qjqq', run: () => songV1('https://metings.qjqq.cn/Song_V1', id, quality) });
       return chain;
     }
-    case 'tx':
-      return [{ key: 'tx-xunhuisi', run: () => txXunhuisi(id) }];
+    case 'tx': {
+      const chain = [];
+      if (TX_COOKIE) chain.push({ key: 'tx-vkey', run: () => txVkey(id, quality) });
+      chain.push({ key: 'tx-xunhuisi', run: () => txXunhuisi(id) });
+      return chain;
+    }
     case 'kw': {
       const chain = [
         { key: 'kw-official-hd', run: () => kwOfficial(id, quality, 'nmobi.kuwo.cn', 'kwplayerhd_ar_1.1.4.5_tianbao_T1A_qirui.apk') },
