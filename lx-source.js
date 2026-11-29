@@ -1,17 +1,17 @@
 /*!
  * @name Dialen音源
  * @description 按平台实测优选的多线回退音源：每条播放链接交付前先验真（状态/类型/大小对时长），拒绝占位与试听片段
- * @version v1.0.1
- * @lastUpdate 2026-11-28
+ * @version v1.0.2
+ * @lastUpdate 2026-11-29
  * @author Dialen
  * @license 仅供学习交流，请支持正版
  *
- * 线路构成（2026-11-28 实测优选）：
+ * 线路构成（2026-11-29 实测优选）：
  *  网易 wy：GD Studio → wwwweb → 康旗 Song_V1 → oiapi → 青椒 Song_V1；歌词/封面走 GD
  *  QQ  tx：填入自己的 QQ 音乐 Cookie 时优先走官方 vkey 出票（支持高音质，失败自动回退）→ 讯飞思专用接口（无密钥通道，返回 128k 流，高音质请求自动降级）
  *  酷我 kw：酷我官方 mobi 直连（国内出口）→ wwwweb → 念心 nxinxz 跳转线
- *  酷狗 kg：星海后端（主域 → 备用域，均需自生成设备令牌，无密钥）
- *  咪咕 mg：星海后端 → xcvts 关键词线（两条均为尽力而为，咪咕是当前全生态最弱平台）
+ *  酷狗 kg：星海后端（yy1 → yy → zrcdy，均需自生成设备令牌，无密钥）
+ *  咪咕 mg：星海后端（yy1 → yy → zrcdy）→ xcvts 关键词线（2026-11-29 复测：星海 mg 上游 404、xcvts 502，三线暂全灭，属上游侧限制）
  */
 
 const { EVENT_NAMES, request, on, send } = globalThis.lx;
@@ -273,7 +273,7 @@ function xhToken() {
 async function xhBackend(host, source, params) {
   const query = Object.keys(params).map(k => `${encodeURIComponent(k)}=${encodeURIComponent(params[k])}`).join('&');
   const resp = await httpFetch(`https://${host}/lx/api/?${query}`, {
-    headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.1' },
+    headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.2' },
   });
   if (resp.statusCode === 429) { const e = new Error('星海后端限额'); e.limited = true; throw e; }
   if (resp.statusCode !== 200 || !resp.body || resp.body.code !== 200 || typeof resp.body.url !== 'string' || !/^https?:\/\//.test(resp.body.url)) {
@@ -341,11 +341,13 @@ function buildChain(source, info, quality) {
     }
     case 'kg':
       return [
+        { key: 'kg-xh-yy1', run: () => kgXinghai(info, quality, 'yy1.zddyr.top') },
         { key: 'kg-xh-main', run: () => kgXinghai(info, quality, 'yy.zddyr.top') },
         { key: 'kg-xh-backup', run: () => kgXinghai(info, quality, 'zrcdy.dpdns.org') },
       ];
     case 'mg':
       return [
+        { key: 'mg-xh-yy1', run: () => mgXinghai(info, quality, 'yy1.zddyr.top') },
         { key: 'mg-xh-main', run: () => mgXinghai(info, quality, 'yy.zddyr.top') },
         { key: 'mg-xh-backup', run: () => mgXinghai(info, quality, 'zrcdy.dpdns.org') },
         { key: 'mg-xcvts', run: () => mgXcvts(info) },
