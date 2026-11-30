@@ -1,17 +1,17 @@
 /*!
  * @name Dialen音源
  * @description 按平台实测优选的多线回退音源：每条播放链接交付前先验真（状态/类型/大小对时长），拒绝占位与试听片段
- * @version v1.0.2
- * @lastUpdate 2026-11-29
+ * @version v1.0.3
+ * @lastUpdate 2026-11-30
  * @author Dialen
  * @license 仅供学习交流，请支持正版
  *
- * 线路构成（2026-11-29 实测优选）：
+ * 线路构成（2026-11-30 实测优选）：
  *  网易 wy：GD Studio → wwwweb → 康旗 Song_V1 → oiapi → 青椒 Song_V1；歌词/封面走 GD
- *  QQ  tx：填入自己的 QQ 音乐 Cookie 时优先走官方 vkey 出票（支持高音质，失败自动回退）→ 讯飞思专用接口（无密钥通道，返回 128k 流，高音质请求自动降级）
+ *  QQ  tx：填入自己的 QQ 音乐 Cookie 时优先走官方 vkey 出票（支持高音质，失败自动回退）→ 讯飞思专用接口（无密钥通道，返回 128k 流，高音质请求自动降级；接口偶发抖动时源内最多重试 3 次）
  *  酷我 kw：酷我官方 mobi 直连（国内出口）→ wwwweb → 念心 nxinxz 跳转线
  *  酷狗 kg：星海后端（yy1 → yy → zrcdy，均需自生成设备令牌，无密钥）
- *  咪咕 mg：星海后端（yy1 → yy → zrcdy）→ xcvts 关键词线（2026-11-29 复测：星海 mg 上游 404、xcvts 502，三线暂全灭，属上游侧限制）
+ *  咪咕 mg：星海后端（yy1 → yy → zrcdy）→ xcvts 关键词线（2026-11-30 复测：星海 mg 上游 404、xcvts 不可用，三线暂全灭，属上游侧限制）
  */
 
 const { EVENT_NAMES, request, on, send } = globalThis.lx;
@@ -196,10 +196,19 @@ async function wyOiapi(id) {
 
 // ==================== QQ tx ====================
 async function txXunhuisi(mid) {
-  const resp = await httpFetch('https://api.xunhuisi.store/API/QQMusic/Song.php?mid=' + encodeURIComponent(mid) + '&type=json');
-  const u = resp.body && resp.body.music_url;
-  if (resp.statusCode !== 200 || typeof u !== 'string' || !/^https?:\/\//.test(u)) throw new Error('讯飞思无可用歌曲');
-  return u;
+  let lastErr = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const resp = await httpFetch('https://api.xunhuisi.store/API/QQMusic/Song.php?mid=' + encodeURIComponent(mid) + '&type=json', { timeout: 6000 });
+      const u = resp.body && resp.body.music_url;
+      if (resp.statusCode !== 200 || typeof u !== 'string' || !/^https?:\/\//.test(u)) throw new Error('讯飞思无可用歌曲');
+      return u;
+    } catch (e) {
+      lastErr = e;
+      if (attempt < 2) await new Promise(r => setTimeout(r, 800));
+    }
+  }
+  throw lastErr;
 }
 function txCookieField(name) {
   if (!TX_COOKIE) return '';
@@ -273,7 +282,7 @@ function xhToken() {
 async function xhBackend(host, source, params) {
   const query = Object.keys(params).map(k => `${encodeURIComponent(k)}=${encodeURIComponent(params[k])}`).join('&');
   const resp = await httpFetch(`https://${host}/lx/api/?${query}`, {
-    headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.2' },
+    headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.3' },
   });
   if (resp.statusCode === 429) { const e = new Error('星海后端限额'); e.limited = true; throw e; }
   if (resp.statusCode !== 200 || !resp.body || resp.body.code !== 200 || typeof resp.body.url !== 'string' || !/^https?:\/\//.test(resp.body.url)) {
