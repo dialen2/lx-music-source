@@ -1,8 +1,8 @@
 /*!
  * @name Dialen音源
  * @description 按平台实测优选的多线回退音源：每条播放链接交付前先验真（状态/类型/大小对时长），拒绝占位与试听片段
- * @version v1.0.3
- * @lastUpdate 2026-11-30
+ * @version v1.0.4
+ * @lastUpdate 2026-12-02
  * @author Dialen
  * @license 仅供学习交流，请支持正版
  *
@@ -11,7 +11,7 @@
  *  QQ  tx：填入自己的 QQ 音乐 Cookie 时优先走官方 vkey 出票（支持高音质，失败自动回退）→ 讯飞思专用接口（无密钥通道，返回 128k 流，高音质请求自动降级；接口偶发抖动时源内最多重试 3 次）
  *  酷我 kw：酷我官方 mobi 直连（国内出口）→ wwwweb → 念心 nxinxz 跳转线
  *  酷狗 kg：星海后端（yy1 → yy → zrcdy，均需自生成设备令牌，无密钥）
- *  咪咕 mg：星海后端（yy1 → yy → zrcdy）→ xcvts 关键词线（2026-11-30 复测：星海 mg 上游 404、xcvts 不可用，三线暂全灭，属上游侧限制）
+ *  咪咕 mg：oiapi 溯音咪咕（按歌名+歌手核对，只出 128k；2026-12-02 VPS/沙盒双出口验真：成都 Live 版 206 audio/mpeg 5195443 字节对 5:24 时长，七里香误配我的地盘被歌名核对拦下）→ 星海后端（yy1 → yy → zrcdy；上游 404 全灭）→ xcvts 关键词线（上游 502 不可用）
  */
 
 const { EVENT_NAMES, request, on, send } = globalThis.lx;
@@ -282,7 +282,7 @@ function xhToken() {
 async function xhBackend(host, source, params) {
   const query = Object.keys(params).map(k => `${encodeURIComponent(k)}=${encodeURIComponent(params[k])}`).join('&');
   const resp = await httpFetch(`https://${host}/lx/api/?${query}`, {
-    headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.3' },
+    headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.4' },
   });
   if (resp.statusCode === 429) { const e = new Error('星海后端限额'); e.limited = true; throw e; }
   if (resp.statusCode !== 200 || !resp.body || resp.body.code !== 200 || typeof resp.body.url !== 'string' || !/^https?:\/\//.test(resp.body.url)) {
@@ -304,6 +304,20 @@ async function mgXinghai(info, quality, host) {
     source: 'migu', quality, songmid: id,
     name: info.name || '', singer: info.singer || '',
   });
+}
+async function mgOiapi(info) {
+  const keyword = `${info.name || ''} ${info.singer || ''}`.trim();
+  if (!keyword) throw new Error('oiapi 咪咕缺少歌名');
+  const resp = await httpFetch('https://oiapi.net/api/MiGu_Music?msg=' + encodeURIComponent(keyword) + '&n=1&type=json');
+  const d = resp.body;
+  if (resp.statusCode !== 200 || !d || d.code !== 1 || !d.data || typeof d.data.url !== 'string') throw new Error('oiapi 咪咕无可用歌曲');
+  const want = String(info.name || '').replace(/\s+/g, '').toLowerCase();
+  const got = String(d.data.song || '').replace(/\s+/g, '').toLowerCase();
+  if (want && got && !got.includes(want) && !want.includes(got)) throw new Error('oiapi 咪咕返回的不是同一首歌');
+  const wantSinger = String(info.singer || '').replace(/\s+/g, '').toLowerCase();
+  const gotSinger = String(d.data.singer || (Array.isArray(d.data.singers) ? d.data.singers.join('') : '')).replace(/\s+/g, '').toLowerCase();
+  if (wantSinger && gotSinger && !gotSinger.includes(wantSinger) && !wantSinger.includes(gotSinger)) throw new Error('oiapi 咪咕返回的不是同一歌手');
+  return d.data.url;
 }
 async function mgXcvts(info) {
   const keyword = `${info.name || ''} ${info.singer || ''}`.trim();
@@ -354,13 +368,16 @@ function buildChain(source, info, quality) {
         { key: 'kg-xh-main', run: () => kgXinghai(info, quality, 'yy.zddyr.top') },
         { key: 'kg-xh-backup', run: () => kgXinghai(info, quality, 'zrcdy.dpdns.org') },
       ];
-    case 'mg':
-      return [
+    case 'mg': {
+      const chain = [
         { key: 'mg-xh-yy1', run: () => mgXinghai(info, quality, 'yy1.zddyr.top') },
         { key: 'mg-xh-main', run: () => mgXinghai(info, quality, 'yy.zddyr.top') },
         { key: 'mg-xh-backup', run: () => mgXinghai(info, quality, 'zrcdy.dpdns.org') },
         { key: 'mg-xcvts', run: () => mgXcvts(info) },
       ];
+      if (quality === '128k') chain.splice(3, 0, { key: 'mg-oiapi', run: () => mgOiapi(info) });
+      return chain;
+    }
     default:
       return [];
   }
