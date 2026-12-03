@@ -1,17 +1,18 @@
 /*!
  * @name Dialen音源
  * @description 按平台实测优选的多线回退音源：每条播放链接交付前先验真（状态/类型/大小对时长），拒绝占位与试听片段
- * @version v1.0.4
- * @lastUpdate 2026-12-02
+ * @version v1.0.5
+ * @lastUpdate 2026-12-03
  * @author Dialen
  * @license 仅供学习交流，请支持正版
  *
- * 线路构成（2026-11-30 实测优选）：
- *  网易 wy：GD Studio → wwwweb → 康旗 Song_V1 → oiapi → 青椒 Song_V1；歌词/封面走 GD
+ * 线路构成（2026-12-03 实测优选）：
+ *  网易 wy：GD Studio → 康旗 Song_V1 → oiapi（128k/320k）→ 青椒 Song_V1；歌词/封面走 GD
  *  QQ  tx：填入自己的 QQ 音乐 Cookie 时优先走官方 vkey 出票（支持高音质，失败自动回退）→ 讯飞思专用接口（无密钥通道，返回 128k 流，高音质请求自动降级；接口偶发抖动时源内最多重试 3 次）
- *  酷我 kw：酷我官方 mobi 直连（国内出口）→ wwwweb → 念心 nxinxz 跳转线
+ *  酷我 kw：酷我官方 mobi 直连（国内出口；海外出口 407 地区限制）→ 念心 nxinxz 跳转线（128k/320k；flac 档为短片段不接入）
  *  酷狗 kg：星海后端（yy1 → yy → zrcdy，均需自生成设备令牌，无密钥）
- *  咪咕 mg：oiapi 溯音咪咕（按歌名+歌手核对，只出 128k；2026-12-02 VPS/沙盒双出口验真：成都 Live 版 206 audio/mpeg 5195443 字节对 5:24 时长，七里香误配我的地盘被歌名核对拦下）→ 星海后端（yy1 → yy → zrcdy；上游 404 全灭）→ xcvts 关键词线（上游 502 不可用）
+ *  咪咕 mg：oiapi 溯音咪咕（按歌名+歌手核对，只出 128k；2026-12-02/03 VPS/沙盒双出口验真：成都 Live 版 206 audio/mpeg 5195443 字节对 5:24 时长，七里香误配我的地盘被歌名核对拦下）→ 星海后端（yy1 → yy → zrcdy；上游 404/403 全灭）→ xcvts 关键词线（上游 502 不可用）
+ *  2026-12-03 变更：wwwweb（c.wwwweb.top）全平台回 410「外部接口已停用，请使用官方客户端」，已从 wy/kw 链移除；vkeys.cn 出票 200 但音频 404 file not exist，双出口验真未通过，不接入；星海后端当日 kg 上游 403、zrcdy 未授权日配额 10000 次已用完，kg/mg 高音质暂无可用线，如实报错不硬凑。
  */
 
 const { EVENT_NAMES, request, on, send } = globalThis.lx;
@@ -44,7 +45,6 @@ const GD_BR_MAP = { '128k': '128', '320k': '320', 'flac': '740', 'hires': '999' 
 const KW_BR_MAP = { '128k': '128kmp3', '320k': '320kmp3', 'flac': '2000kflac' };
 
 const UA_BROWSER = 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36';
-const UA_MOBILE = 'lx-music-mobile/2.0.0';
 
 // ==================== 基础设施 ====================
 function parseBody(body) {
@@ -162,17 +162,6 @@ async function wyGDText(id, type) {
   if (resp.statusCode !== 200 || !resp.body) throw new Error('GD ' + type + ' 失败');
   return resp.body;
 }
-async function wwwweb(source, id, quality) {
-  const resp = await httpFetch('https://c.wwwweb.top/music/url', {
-    method: 'POST',
-    headers: { 'User-Agent': UA_MOBILE, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ source, musicId: id, quality }),
-  });
-  if (resp.statusCode !== 200 || !resp.body || typeof resp.body.url !== 'string' || !/^https?:\/\//.test(resp.body.url)) {
-    throw new Error('wwwweb 无可用歌曲');
-  }
-  return resp.body.url;
-}
 async function songV1(base, id, quality) {
   const level = LEVEL_MAP[quality] || 'exhigh';
   const body = `url=${encodeURIComponent(id)}&level=${encodeURIComponent(level)}&type=json`;
@@ -282,7 +271,7 @@ function xhToken() {
 async function xhBackend(host, source, params) {
   const query = Object.keys(params).map(k => `${encodeURIComponent(k)}=${encodeURIComponent(params[k])}`).join('&');
   const resp = await httpFetch(`https://${host}/lx/api/?${query}`, {
-    headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.4' },
+    headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.5' },
   });
   if (resp.statusCode === 429) { const e = new Error('星海后端限额'); e.limited = true; throw e; }
   if (resp.statusCode !== 200 || !resp.body || resp.body.code !== 200 || typeof resp.body.url !== 'string' || !/^https?:\/\//.test(resp.body.url)) {
@@ -340,7 +329,6 @@ function buildChain(source, info, quality) {
     case 'wy': {
       const chain = [
         { key: 'wy-gd', run: () => wyGD(id, quality) },
-        { key: 'wy-wwwweb', run: () => wwwweb('wy', id, quality === 'hires' ? 'flac' : quality) },
         { key: 'wy-kangqi', run: () => songV1('https://ncm.kangqiovo.com/Song_V1', id, quality) },
       ];
       if (quality === '128k' || quality === '320k') chain.push({ key: 'wy-oiapi', run: () => wyOiapi(id) });
@@ -357,7 +345,6 @@ function buildChain(source, info, quality) {
       const chain = [
         { key: 'kw-official-hd', run: () => kwOfficial(id, quality, 'nmobi.kuwo.cn', 'kwplayerhd_ar_1.1.4.5_tianbao_T1A_qirui.apk') },
         { key: 'kw-official-855', run: () => kwOfficial(id, quality, 'mobi.kuwo.cn', 'kwplayer_ar_8.5.5.0_apk_keluze.apk') },
-        { key: 'kw-wwwweb', run: () => wwwweb('kw', id, quality === 'flac' ? '320k' : quality) },
       ];
       if (quality !== 'flac') chain.push({ key: 'kw-nxinxz', verify: false, run: async () => kwNxinxzUrl(id, quality) });
       return chain;
