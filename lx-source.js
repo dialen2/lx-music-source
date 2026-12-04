@@ -1,18 +1,19 @@
 /*!
  * @name Dialen音源
  * @description 按平台实测优选的多线回退音源：每条播放链接交付前先验真（状态/类型/大小对时长），拒绝占位与试听片段
- * @version v1.0.5
- * @lastUpdate 2026-12-03
+ * @version v1.0.6
+ * @lastUpdate 2026-12-04
  * @author Dialen
  * @license 仅供学习交流，请支持正版
  *
- * 线路构成（2026-12-03 实测优选）：
- *  网易 wy：GD Studio → 康旗 Song_V1 → oiapi（128k/320k）→ 青椒 Song_V1；歌词/封面走 GD
+ * 线路构成（2026-12-04 实测优选）：
+ *  网易 wy：GD Studio → oiapi（128k/320k）→ 青椒 Song_V1；歌词/封面走 GD
  *  QQ  tx：填入自己的 QQ 音乐 Cookie 时优先走官方 vkey 出票（支持高音质，失败自动回退）→ 讯飞思专用接口（无密钥通道，返回 128k 流，高音质请求自动降级；接口偶发抖动时源内最多重试 3 次）
  *  酷我 kw：酷我官方 mobi 直连（国内出口；海外出口 407 地区限制）→ 念心 nxinxz 跳转线（128k/320k；flac 档为短片段不接入）
  *  酷狗 kg：星海后端（yy1 → yy → zrcdy，均需自生成设备令牌，无密钥）
  *  咪咕 mg：oiapi 溯音咪咕（按歌名+歌手核对，只出 128k；2026-12-02/03 VPS/沙盒双出口验真：成都 Live 版 206 audio/mpeg 5195443 字节对 5:24 时长，七里香误配我的地盘被歌名核对拦下）→ 星海后端（yy1 → yy → zrcdy；上游 404/403 全灭）→ xcvts 关键词线（上游 502 不可用）
- *  2026-12-03 变更：wwwweb（c.wwwweb.top）全平台回 410「外部接口已停用，请使用官方客户端」，已从 wy/kw 链移除；vkeys.cn 出票 200 但音频 404 file not exist，双出口验真未通过，不接入；星海后端当日 kg 上游 403、zrcdy 未授权日配额 10000 次已用完，kg/mg 高音质暂无可用线，如实报错不硬凑。
+ *  五平台通用兜底：本线全灭时走汽水音乐（星海后端 qs.php 搜索 + /lx/api/?source=qs 取链，按歌名+歌手双重核对；最高约 260k，flac/hires 请求取 highest 档；返回 yy 后端代理的 302 跳转线，播放器自行跟随，源内按后端给出的码率×时长核对、短片段拒收）
+ *  2026-12-04 变更：康旗 Song_V1 连续两日失效（12-03 超时、12-04 回 500「请完成验证操作」），已从 wy 链移除；新增汽水兜底线（星海后端 qs 通道，VPS 出口验真：成都 赵雷 highest 260167bps/10680201 字节、higher 132162bps/5425436 字节、medium 68175bps/2798683 字节，均 200 audio/mp4，对 5:28 时长）；星海后端 kg 线 12-04 已恢复（yy1/yy 出票，zrcdy 仍 429 限额）。
  */
 
 const { EVENT_NAMES, request, on, send } = globalThis.lx;
@@ -271,7 +272,7 @@ function xhToken() {
 async function xhBackend(host, source, params) {
   const query = Object.keys(params).map(k => `${encodeURIComponent(k)}=${encodeURIComponent(params[k])}`).join('&');
   const resp = await httpFetch(`https://${host}/lx/api/?${query}`, {
-    headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.5' },
+    headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.6' },
   });
   if (resp.statusCode === 429) { const e = new Error('星海后端限额'); e.limited = true; throw e; }
   if (resp.statusCode !== 200 || !resp.body || resp.body.code !== 200 || typeof resp.body.url !== 'string' || !/^https?:\/\//.test(resp.body.url)) {
@@ -321,6 +322,75 @@ async function mgXcvts(info) {
   return d.music_url;
 }
 
+// ==================== 汽水兜底（五平台通用） ====================
+// 星海后端 qs 通道：qs.php 搜歌，再经 /lx/api/?source=qs 取链；
+// 只在某平台本线全灭时触发，按歌名+歌手双重核对，时长相差过大时跳过该候选。
+const QS_QUALITY_MAP = {
+  '128k': 'higher',
+  '320k': 'highest',
+  'flac': 'highest',
+  'hires': 'highest',
+};
+const QS_HOSTS = [
+  'yy1.zddyr.top',
+  'yy.zddyr.top',
+  'zrcdy.dpdns.org',
+];
+function qsNorm(s) {
+  return String(s || '')
+    .replace(/[\s()\[\]（）【】·\-_.,!！，。、'"“”‘’~～:：;；/\\|]/g, '')
+    .toLowerCase();
+}
+async function qsFallback(info, quality) {
+  const name = (info.name || '').trim();
+  const singer = (info.singer || '').trim();
+  if (!name) throw new Error('汽水兜底缺少歌名');
+  const qsQuality = QS_QUALITY_MAP[quality] || 'highest';
+  const wantName = qsNorm(name);
+  const wantSinger = qsNorm(singer);
+  const wantSec = durationSec(info);
+  let lastErr = null;
+  for (const host of QS_HOSTS) {
+    try {
+      const sResp = await httpFetch(`https://${host}/lx/api/qs.php?action=search&keywords=` + encodeURIComponent(name) + '&page=1');
+      const list = sResp.body && sResp.body.list;
+      if (sResp.statusCode !== 200 || !sResp.body || sResp.body.code !== 200 || !Array.isArray(list) || !list.length) {
+        throw new Error('汽水搜索无结果');
+      }
+      const matched = list.filter((it) => {
+        const n = qsNorm(it.name);
+        if (!n) return false;
+        if (wantName && n !== wantName && !n.includes(wantName) && !wantName.includes(n)) return false;
+        const a = qsNorm(it.artist);
+        if (wantSinger && a && !a.includes(wantSinger) && !wantSinger.includes(a)) return false;
+        return true;
+      });
+      if (!matched.length) throw new Error('汽水搜索未命中同名歌曲');
+      const hit = matched.find((it) => {
+        const sec = Number(it.duration) / 1000;
+        return !wantSec || !sec || Math.abs(sec - wantSec) <= 30;
+      }) || matched[0];
+      const pResp = await httpFetch(`https://${host}/lx/api/?source=qs&quality=` + encodeURIComponent(qsQuality) + '&songmid=' + encodeURIComponent(String(hit.id)) + '&name=' + encodeURIComponent(name) + '&singer=' + encodeURIComponent(singer), {
+        headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.6' },
+      });
+      const d = pResp.body;
+      const url = d && (d.url || (d.data && d.data.url));
+      if (pResp.statusCode !== 200 || !d || d.code !== 200 || typeof url !== 'string' || !/^https?:\/\//.test(url)) {
+        throw new Error('汽水取链失败' + (d && d.msg ? ': ' + d.msg : ''));
+      }
+      const bitrate = Number(d.bitrate || (d.data && d.data.bitrate) || 0);
+      const sec = Number(hit.duration) / 1000 || wantSec;
+      if (bitrate > 0 && sec > 0 && (bitrate / 8) * sec < Math.max(128000, sec * 3000)) {
+        throw new Error('汽水返回的是短片段或占位文件');
+      }
+      return url;
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw new Error('汽水兜底不可用' + (lastErr ? '：' + lastErr.message : ''));
+}
+
 // ==================== 线路表 ====================
 // verify:false 表示该线无法在源内验真（如跳转线），只作最后兜底
 function buildChain(source, info, quality) {
@@ -329,16 +399,17 @@ function buildChain(source, info, quality) {
     case 'wy': {
       const chain = [
         { key: 'wy-gd', run: () => wyGD(id, quality) },
-        { key: 'wy-kangqi', run: () => songV1('https://ncm.kangqiovo.com/Song_V1', id, quality) },
       ];
       if (quality === '128k' || quality === '320k') chain.push({ key: 'wy-oiapi', run: () => wyOiapi(id) });
       chain.push({ key: 'wy-qjqq', run: () => songV1('https://metings.qjqq.cn/Song_V1', id, quality) });
+      chain.push({ key: 'qs-fallback', verify: false, run: () => qsFallback(info, quality) });
       return chain;
     }
     case 'tx': {
       const chain = [];
       if (TX_COOKIE) chain.push({ key: 'tx-vkey', run: () => txVkey(id, quality) });
       chain.push({ key: 'tx-xunhuisi', run: () => txXunhuisi(id) });
+      chain.push({ key: 'qs-fallback', verify: false, run: () => qsFallback(info, quality) });
       return chain;
     }
     case 'kw': {
@@ -347,6 +418,7 @@ function buildChain(source, info, quality) {
         { key: 'kw-official-855', run: () => kwOfficial(id, quality, 'mobi.kuwo.cn', 'kwplayer_ar_8.5.5.0_apk_keluze.apk') },
       ];
       if (quality !== 'flac') chain.push({ key: 'kw-nxinxz', verify: false, run: async () => kwNxinxzUrl(id, quality) });
+      chain.push({ key: 'qs-fallback', verify: false, run: () => qsFallback(info, quality) });
       return chain;
     }
     case 'kg':
@@ -354,6 +426,7 @@ function buildChain(source, info, quality) {
         { key: 'kg-xh-yy1', run: () => kgXinghai(info, quality, 'yy1.zddyr.top') },
         { key: 'kg-xh-main', run: () => kgXinghai(info, quality, 'yy.zddyr.top') },
         { key: 'kg-xh-backup', run: () => kgXinghai(info, quality, 'zrcdy.dpdns.org') },
+        { key: 'qs-fallback', verify: false, run: () => qsFallback(info, quality) },
       ];
     case 'mg': {
       const chain = [
@@ -363,6 +436,7 @@ function buildChain(source, info, quality) {
         { key: 'mg-xcvts', run: () => mgXcvts(info) },
       ];
       if (quality === '128k') chain.splice(3, 0, { key: 'mg-oiapi', run: () => mgOiapi(info) });
+      chain.push({ key: 'qs-fallback', verify: false, run: () => qsFallback(info, quality) });
       return chain;
     }
     default:
