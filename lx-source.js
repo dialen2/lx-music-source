@@ -1,20 +1,21 @@
 /*!
  * @name Dialen音源
  * @description 按平台实测优选的多线回退音源：每条播放链接交付前先验真（状态/类型/大小对时长），拒绝占位与试听片段
- * @version v1.0.7
- * @lastUpdate 2026-12-05
+ * @version v1.0.8
+ * @lastUpdate 2026-12-06
  * @author Dialen
  * @license 仅供学习交流，请支持正版
  *
  * 线路构成（2026-12-04 实测优选）：
- *  网易 wy：GD Studio → oiapi（128k/320k）→ 青椒 Song_V1；歌词/封面走 GD
- *  QQ  tx：填入自己的 QQ 音乐 Cookie 时优先走官方 vkey 出票（支持高音质，失败自动回退）→ 讯飞思专用接口（无密钥通道，返回 128k 流，高音质请求自动降级；接口偶发抖动时源内最多重试 3 次）
+ *  网易 wy：GD Studio → 栖杰 Meting（128k/320k，302 跳转官方 CDN）→ oiapi（128k/320k）→ 青椒 Song_V1；歌词/封面走 GD
+ *  QQ  tx：填入自己的 QQ 音乐 Cookie 时优先走官方 vkey 出票（支持高音质，失败自动回退）→ tang 接口（无密钥，standard/hq/sq 三档直出，flac 为真无损）→ 讯飞思专用接口（无密钥通道，返回 128k 流，高音质请求自动降级；接口偶发抖动时源内最多重试 3 次）
  *  酷我 kw：酷我官方 mobi 直连（国内出口；海外出口 407 地区限制）→ 念心 nxinxz 跳转线（128k/320k，验真后交付、短片段自动落汽水兜底；flac 档为短片段不接入）
  *  酷狗 kg：星海后端（yy1 → yy → zrcdy，均需自生成设备令牌，无密钥）
  *  咪咕 mg：oiapi 溯音咪咕（按歌名+歌手核对，只出 128k；2026-12-02/03 VPS/沙盒双出口验真：成都 Live 版 206 audio/mpeg 5195443 字节对 5:24 时长，七里香误配我的地盘被歌名核对拦下）→ 星海后端（yy1 → yy → zrcdy；上游 404/403 全灭）→ xcvts 关键词线（上游 502 不可用）
  *  五平台通用兜底：本线全灭时走汽水音乐（星海后端 qs.php 搜索 + /lx/api/?source=qs 取链，按歌名+歌手双重核对；最高约 260k，flac/hires 请求取 highest 档；返回 yy 后端代理的 302 跳转线，播放器自行跟随，源内按后端给出的码率×时长核对、短片段拒收）
  *  2026-12-04 变更：康旗 Song_V1 连续两日失效（12-03 超时、12-04 回 500「请完成验证操作」），已从 wy 链移除；新增汽水兜底线（星海后端 qs 通道，VPS 出口验真：成都 赵雷 highest 260167bps/10680201 字节、higher 132162bps/5425436 字节、medium 68175bps/2798683 字节，均 200 audio/mp4，对 5:28 时长）；星海后端 kg 线 12-04 已恢复（yy1/yy 出票，zrcdy 仍 429 限额）。
  *  2026-12-05 变更：kw 念心 nxinxz 线改验真——12-05 VPS 探活 128k 三次有两次落到 76KB 短片段（212477113.aac），320k 四次全为 11.8MB 全曲；该线原为 verify:false、短片段会直达播放器，改验真后短片段自动落到汽水兜底。同日 GD 全线 503（wy 主线与歌词/封面暂挂、由 oiapi/青椒/汽水承接）、星海 kg 上游 403（yy1/yy，zrcdy 仍 429 限额，kg 暂由汽水兜底承接），均属上游波动、链内已有兜底，本版不改链。
+ *  2026-12-06 变更（全网深挖新增两线，VPS 出口验真）：tx 新增 tang 线（tang.api.s01s.cn，无密钥）——成都（328.10s）standard 98kbps/hq 193kbps/sq FLAC 781kbps、晴天（269.82s）sq FLAC 1643kbps，两首均标注付费仍全长出链；tx flac 自此无 Cookie 亦可出真无损，320k 档实出约 192k（由验真按时长把关）。wy 新增栖杰 Meting 线（api.qijieya.cn）——成都 br=128 出 5249611 字节、br=320 出 13123962 字节，与 328s 时长精确相符，置于 GD 之后、oiapi 之前（oiapi 当日只出 30 秒试听，由验真拦截）。
  */
 
 const { EVENT_NAMES, request, on, send } = globalThis.lx;
@@ -177,6 +178,11 @@ async function songV1(base, id, quality) {
   if (resp.statusCode !== 200 || typeof u !== 'string' || !/^https?:\/\//.test(u)) throw new Error('Song_V1 无可用歌曲');
   return u;
 }
+function wyQijieyaUrl(id, quality) {
+  // Meting 公共实例：以 302 跳转出链到网易官方 CDN，播放器与验真取流时自行跟随；只提供 128k/320k
+  const br = quality === '128k' ? '128' : '320';
+  return `https://api.qijieya.cn/meting/?server=netease&type=url&br=${br}&id=${encodeURIComponent(id)}`;
+}
 async function wyOiapi(id) {
   const resp = await httpFetch('https://oiapi.net/api/Music_163?id=' + encodeURIComponent(id));
   const items = resp.body && resp.body.data && resp.body.data.items;
@@ -186,6 +192,25 @@ async function wyOiapi(id) {
 }
 
 // ==================== QQ tx ====================
+// tang 接口（无密钥）：一次返回 standard/hq/sq 三档地址，flac 取 sq（真无损）；
+// 请求档位对应字段为空时依次回落到更低档，最终仍无则抛错落到下一条线
+const TX_TANG_FIELDS = {
+  '128k': ['song_play_url_standard', 'song_play_url_hq'],
+  '320k': ['song_play_url_hq', 'song_play_url_standard'],
+  'flac': ['song_play_url_sq', 'song_play_url_hq', 'song_play_url_standard'],
+  'hires': ['song_play_url_sq', 'song_play_url_hq', 'song_play_url_standard'],
+};
+async function txTang(mid, quality) {
+  const resp = await httpFetch('https://tang.api.s01s.cn/music_open_api.php?mid=' + encodeURIComponent(mid), { timeout: 8000 });
+  const d = resp.body;
+  if (resp.statusCode !== 200 || !d || typeof d !== 'object') throw new Error('tang 无可用歌曲');
+  const fields = TX_TANG_FIELDS[quality] || TX_TANG_FIELDS['128k'];
+  for (const f of fields) {
+    const u = d[f];
+    if (typeof u === 'string' && /^https?:\/\//.test(u)) return u;
+  }
+  throw new Error('tang 无可用歌曲');
+}
 async function txXunhuisi(mid) {
   let lastErr = null;
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -273,7 +298,7 @@ function xhToken() {
 async function xhBackend(host, source, params) {
   const query = Object.keys(params).map(k => `${encodeURIComponent(k)}=${encodeURIComponent(params[k])}`).join('&');
   const resp = await httpFetch(`https://${host}/lx/api/?${query}`, {
-    headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.7' },
+    headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.8' },
   });
   if (resp.statusCode === 429) { const e = new Error('星海后端限额'); e.limited = true; throw e; }
   if (resp.statusCode !== 200 || !resp.body || resp.body.code !== 200 || typeof resp.body.url !== 'string' || !/^https?:\/\//.test(resp.body.url)) {
@@ -372,7 +397,7 @@ async function qsFallback(info, quality) {
         return !wantSec || !sec || Math.abs(sec - wantSec) <= 30;
       }) || matched[0];
       const pResp = await httpFetch(`https://${host}/lx/api/?source=qs&quality=` + encodeURIComponent(qsQuality) + '&songmid=' + encodeURIComponent(String(hit.id)) + '&name=' + encodeURIComponent(name) + '&singer=' + encodeURIComponent(singer), {
-        headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.7' },
+        headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.8' },
       });
       const d = pResp.body;
       const url = d && (d.url || (d.data && d.data.url));
@@ -401,6 +426,7 @@ function buildChain(source, info, quality) {
       const chain = [
         { key: 'wy-gd', run: () => wyGD(id, quality) },
       ];
+      if (quality === '128k' || quality === '320k') chain.push({ key: 'wy-qijieya', run: async () => wyQijieyaUrl(id, quality) });
       if (quality === '128k' || quality === '320k') chain.push({ key: 'wy-oiapi', run: () => wyOiapi(id) });
       chain.push({ key: 'wy-qjqq', run: () => songV1('https://metings.qjqq.cn/Song_V1', id, quality) });
       chain.push({ key: 'qs-fallback', verify: false, run: () => qsFallback(info, quality) });
@@ -409,6 +435,7 @@ function buildChain(source, info, quality) {
     case 'tx': {
       const chain = [];
       if (TX_COOKIE) chain.push({ key: 'tx-vkey', run: () => txVkey(id, quality) });
+      chain.push({ key: 'tx-tang', run: () => txTang(id, quality) });
       chain.push({ key: 'tx-xunhuisi', run: () => txXunhuisi(id) });
       chain.push({ key: 'qs-fallback', verify: false, run: () => qsFallback(info, quality) });
       return chain;
