@@ -1,19 +1,20 @@
 /*!
  * @name Dialen音源
  * @description 按平台实测优选的多线回退音源：每条播放链接交付前先验真（状态/类型/大小对时长），拒绝占位与试听片段
- * @version v1.0.10
- * @lastUpdate 2026-12-08
+ * @version v1.0.11
+ * @lastUpdate 2026-12-12
  * @author Dialen
  * @license 仅供学习交流，请支持正版
  *
  * 线路构成（2026-12-04 实测优选）：
- *  网易 wy：GD Studio → 栖杰 Meting（128k/320k，302 跳转官方 CDN）→ oiapi（128k/320k）→ 青椒 Song_V1；歌词/封面走 GD
- *  QQ  tx：填入自己的 QQ 音乐 Cookie 时优先走官方 vkey 出票（支持高音质，失败自动回退）→ tang 接口（无密钥，standard/hq/sq 三档直出，flac 为真无损）→ 讯飞思专用接口（无密钥通道，返回 128k 流，高音质请求自动降级；接口偶发抖动时源内最多重试 3 次）
- *  酷我 kw：酷我官方 mobi 直连（国内出口；海外出口 407 地区限制）→ 星海后端（yy.kxwa.top → zrcdy 兜底，128k/320k/flac 三档，flac 为真无损）→ 念心 nxinxz 跳转线（128k/320k，验真后交付、短片段自动落汽水兜底；flac 档为短片段不接入）
+ *  网易 wy：GD Studio → 栖杰 Meting（128k/320k，302 跳转官方 CDN）→ 海棠 wy_song_kw（128k standard / flac·hires lossless，hq 档为 30 秒试听不接入）→ oiapi（128k/320k）→ 青椒 Song_V1；歌词/封面走 GD
+ *  QQ  tx：填入自己的 QQ 音乐 Cookie 时优先走官方 vkey 出票（支持高音质，失败自动回退）→ tang 接口（无密钥，standard/hq/sq 三档直出，flac 为真无损）→ vkeys.cn v1（仅 flac/hires 档，4922kbps 真 Hi-Res FLAC）→ 讯飞思专用接口（无密钥通道，返回 128k 流，高音质请求自动降级；接口偶发抖动时源内最多重试 3 次）
+ *  酷我 kw：酷我官方 mobi 直连（国内出口；海外出口 407 地区限制）→ 星海后端（yy.kxwa.top → zrcdy 兜底，128k/320k/flac 三档，flac 为真无损）→ 念心 nxinxz 跳转线（128k/320k，验真后交付、短片段自动落汽水兜底；flac 档为短片段不接入）→ 海棠 kw.php（128k std / 320k hq，flac 档上限 320k 不接入）
  *  酷狗 kg：星海后端（yy.kxwa.top → zrcdy 兜底，均需自生成设备令牌，无密钥）
  *  咪咕 mg：oiapi 溯音咪咕（按歌名+歌手核对，只出 128k；2026-12-02/03 VPS/沙盒双出口验真：成都 Live 版 206 audio/mpeg 5195443 字节对 5:24 时长，七里香误配我的地盘被歌名核对拦下）→ 星海后端（yy.kxwa.top → zrcdy 兜底；上游 404 全灭）→ xcvts 关键词线（上游 502 不可用）
  *  五平台通用兜底：本线全灭时走汽水音乐（星海后端 qs.php 搜索 + /lx/api/?source=qs 取链，按歌名+歌手双重核对；最高约 260k，flac/hires 请求取 highest 档；返回星海后端代理的 302 跳转线，播放器自行跟随，源内按后端给出的码率×时长核对、短片段拒收）
  *  2026-12-08 变更（星海后端域名迁移，VPS 出口验真）：星海发布 v3.2.23，旧域名 yy1.zddyr.top / yy.zddyr.top 已被注册局封禁（今日起 NXDOMAIN，三域版本接口仅 zrcdy 回 v3.2.23）；新域 yy.kxwa.top 全线验真通过并接替——kg 320k 13124106 字节、kw 128k 4726871 / 320k 11816922 / flac 58614263 字节 audio/flac fLaC 魔数、qs highest 260167bps/10680201 字节，均与旧域数值一致（后端未变、只换域名）；zrcdy 保留作第二兜底（其 /lx/api/ 未授权日限额 10000 今日已用完、回 429）。mg 星海后端在新域仍 502 上游 404，仍由 oiapi 128k 承接。另：新仓 vafyl/lx06-music-source 的网易官方直连接口（enhance/player/url/v1）双出口回 200 但 url 为空（境外不出链），未验通、不吸收。
+ *  2026-12-12 变更（吸收 Z聚合音源 2.1.0 三条线，VPS 出口验真）：tx 新增 vkeys.cn v1（api.vkeys.cn/music/tencent/song/link，code 0、4922kbps，音频 206、202219368 字节 fLaC，对 328s 真 Hi-Res；v2 geturl 当日仍 503，v1 只接 flac/hires 档）；kw 新增海棠 kw.php（musicapi.haitangw.net，std 4726871 字节、hq 11816922 字节，均为 206 ID3，与星海 kw 同大小；flac 档上限 320k 不接入）；wy 新增海棠 wy_song_kw（standard 5249611 字节、lossless 32260622 字节 fLaC，与 GD 同源文件；hq 档仅 481115 字节约 30 秒试听，明确不接入）。同日 GD 全线 521（取链与歌词/封面同挂，栖杰与海棠承接 128k/320k/flac）；汽水搜歌 10:02 曾双域 502/504、随后恢复（搜歌 n=8，zrcdy 的 qs.php 亦恢复）。
  *  2026-12-04 变更：康旗 Song_V1 连续两日失效（12-03 超时、12-04 回 500「请完成验证操作」），已从 wy 链移除；新增汽水兜底线（星海后端 qs 通道，VPS 出口验真：成都 赵雷 highest 260167bps/10680201 字节、higher 132162bps/5425436 字节、medium 68175bps/2798683 字节，均 200 audio/mp4，对 5:28 时长）；星海后端 kg 线 12-04 已恢复（yy1/yy 出票，zrcdy 仍 429 限额）。
  *  2026-12-05 变更：kw 念心 nxinxz 线改验真——12-05 VPS 探活 128k 三次有两次落到 76KB 短片段（212477113.aac），320k 四次全为 11.8MB 全曲；该线原为 verify:false、短片段会直达播放器，改验真后短片段自动落到汽水兜底。同日 GD 全线 503（wy 主线与歌词/封面暂挂、由 oiapi/青椒/汽水承接）、星海 kg 上游 403（yy1/yy，zrcdy 仍 429 限额，kg 暂由汽水兜底承接），均属上游波动、链内已有兜底，本版不改链。
  *  2026-12-06 变更（全网深挖新增两线，VPS 出口验真）：tx 新增 tang 线（tang.api.s01s.cn，无密钥）——成都（328.10s）standard 98kbps/hq 193kbps/sq FLAC 781kbps、晴天（269.82s）sq FLAC 1643kbps，两首均标注付费仍全长出链；tx flac 自此无 Cookie 亦可出真无损，320k 档实出约 192k（由验真按时长把关）。wy 新增栖杰 Meting 线（api.qijieya.cn）——成都 br=128 出 5249611 字节、br=320 出 13123962 字节，与 328s 时长精确相符，置于 GD 之后、oiapi 之前（oiapi 当日只出 30 秒试听，由验真拦截）。
@@ -193,6 +194,15 @@ async function wyOiapi(id) {
   return u;
 }
 
+async function wyHaitangw(id, quality) {
+  const level = (quality === 'flac' || quality === 'hires') ? 'lossless' : 'standard';
+  const resp = await httpFetch('https://musicapi.haitangw.net/music/wy_song_kw.php?id=' + encodeURIComponent(id) + '&level=' + level, { headers: { Referer: 'https://music.163.com/' } });
+  const d = resp.body;
+  const u = d && d.data && d.data.url;
+  if (resp.statusCode !== 200 || !d || d.code !== 200 || typeof u !== 'string' || !/^https?:\/\//.test(u)) throw new Error('海棠网易无可用歌曲');
+  return u;
+}
+
 // ==================== QQ tx ====================
 // tang 接口（无密钥）：一次返回 standard/hq/sq 三档地址，flac 取 sq（真无损）；
 // 请求档位对应字段为空时依次回落到更低档，最终仍无则抛错落到下一条线
@@ -227,6 +237,13 @@ async function txXunhuisi(mid) {
     }
   }
   throw lastErr;
+}
+async function txVkeysV1(mid) {
+  const resp = await httpFetch('https://api.vkeys.cn/music/tencent/song/link?mid=' + encodeURIComponent(mid), { headers: { Referer: 'https://y.qq.com/' } });
+  const d = resp.body;
+  const u = d && d.data && d.data.url;
+  if (resp.statusCode !== 200 || !d || d.code !== 0 || typeof u !== 'string' || !/^https?:\/\//.test(u)) throw new Error('vkeys v1 无可用歌曲');
+  return u;
 }
 function txCookieField(name) {
   if (!TX_COOKIE) return '';
@@ -280,6 +297,15 @@ function kwNxinxzUrl(rid, quality) {
   return `http://music.nxinxz.com/kw.php?id=${encodeURIComponent(rid)}&level=${quality}&type=mp3`;
 }
 
+async function kwHaitangw(rid, quality) {
+  const level = quality === '320k' ? '&level=hq' : '';
+  const resp = await httpFetch('https://musicapi.haitangw.net/music/kw.php?id=' + encodeURIComponent(rid) + '&type=json' + level, { headers: { Referer: 'https://www.kuwo.cn/' } });
+  const d = resp.body;
+  const u = d && d.data && d.data.url;
+  if (resp.statusCode !== 200 || !d || d.code !== 200 || typeof u !== 'string' || !/^https?:\/\//.test(u)) throw new Error('海棠酷我无可用歌曲');
+  return u;
+}
+
 // ==================== 星海后端（kg / mg） ====================
 const deviceId = 'lx-multi-' + Math.random().toString(36).substring(2, 10);
 function xhToken() {
@@ -300,7 +326,7 @@ function xhToken() {
 async function xhBackend(host, source, params) {
   const query = Object.keys(params).map(k => `${encodeURIComponent(k)}=${encodeURIComponent(params[k])}`).join('&');
   const resp = await httpFetch(`https://${host}/lx/api/?${query}`, {
-    headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.10' },
+    headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.11' },
   });
   if (resp.statusCode === 429) { const e = new Error('星海后端限额'); e.limited = true; throw e; }
   if (resp.statusCode !== 200 || !resp.body || resp.body.code !== 200 || typeof resp.body.url !== 'string' || !/^https?:\/\//.test(resp.body.url)) {
@@ -408,7 +434,7 @@ async function qsFallback(info, quality) {
         return !wantSec || !sec || Math.abs(sec - wantSec) <= 30;
       }) || matched[0];
       const pResp = await httpFetch(`https://${host}/lx/api/?source=qs&quality=` + encodeURIComponent(qsQuality) + '&songmid=' + encodeURIComponent(String(hit.id)) + '&name=' + encodeURIComponent(name) + '&singer=' + encodeURIComponent(singer), {
-        headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.10' },
+        headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.11' },
       });
       const d = pResp.body;
       const url = d && (d.url || (d.data && d.data.url));
@@ -438,6 +464,7 @@ function buildChain(source, info, quality) {
         { key: 'wy-gd', run: () => wyGD(id, quality) },
       ];
       if (quality === '128k' || quality === '320k') chain.push({ key: 'wy-qijieya', run: async () => wyQijieyaUrl(id, quality) });
+      if (quality === '128k' || quality === 'flac' || quality === 'hires') chain.push({ key: 'wy-haitangw', run: () => wyHaitangw(id, quality) });
       if (quality === '128k' || quality === '320k') chain.push({ key: 'wy-oiapi', run: () => wyOiapi(id) });
       chain.push({ key: 'wy-qjqq', run: () => songV1('https://metings.qjqq.cn/Song_V1', id, quality) });
       chain.push({ key: 'qs-fallback', verify: false, run: () => qsFallback(info, quality) });
@@ -447,6 +474,7 @@ function buildChain(source, info, quality) {
       const chain = [];
       if (TX_COOKIE) chain.push({ key: 'tx-vkey', run: () => txVkey(id, quality) });
       chain.push({ key: 'tx-tang', run: () => txTang(id, quality) });
+      if (quality === 'flac' || quality === 'hires') chain.push({ key: 'tx-vkeys-v1', run: () => txVkeysV1(id) });
       chain.push({ key: 'tx-xunhuisi', run: () => txXunhuisi(id) });
       chain.push({ key: 'qs-fallback', verify: false, run: () => qsFallback(info, quality) });
       return chain;
@@ -459,6 +487,7 @@ function buildChain(source, info, quality) {
         { key: 'kw-xh-zrcdy', run: () => kwXinghai(info, quality, 'zrcdy.dpdns.org') },
       ];
       if (quality !== 'flac') chain.push({ key: 'kw-nxinxz', run: async () => kwNxinxzUrl(id, quality) });
+      if (quality !== 'flac') chain.push({ key: 'kw-haitangw', run: () => kwHaitangw(id, quality) });
       chain.push({ key: 'qs-fallback', verify: false, run: () => qsFallback(info, quality) });
       return chain;
     }
