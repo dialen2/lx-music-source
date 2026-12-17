@@ -1,18 +1,19 @@
 /*!
  * @name Dialen音源
  * @description 按平台实测优选的多线回退音源：每条播放链接交付前先验真（状态/类型/大小对时长），拒绝占位与试听片段
- * @version v1.0.12
- * @lastUpdate 2026-12-15
+ * @version v1.0.13
+ * @lastUpdate 2026-12-17
  * @author Dialen
  * @license 仅供学习交流，请支持正版
  *
  * 线路构成（2026-12-04 实测优选）：
  *  网易 wy：GD Studio → 栖杰 Meting（128k/320k，302 跳转官方 CDN）→ 海棠 wy_song_kw（128k standard / flac·hires lossless，hq 档为 30 秒试听不接入）→ oiapi（128k/320k）→ 青椒 Song_V1；歌词/封面走 GD
- *  QQ  tx：填入自己的 QQ 音乐 Cookie 时优先走官方 vkey 出票（支持高音质，失败自动回退）→ vkeys.cn song/link 分档（320k quality=8 真 320k、flac quality=10 真无损、hires quality=14 真 Hi-Res；128k 档 quality=6 被账号风控不接入）→ 讯飞思专用接口（无密钥通道，返回 128k 流，高音质请求自动降级；接口偶发抖动时源内最多重试 3 次）→ tang 接口（standard/hq/sq 三档，2026-12-14 起双出口超时、降为末位备线）
+ *  QQ  tx：填入自己的 QQ 音乐 Cookie 时优先走官方 vkey 出票（支持高音质，失败自动回退）→ vkeys.cn song/link 分档（128k quality=6、320k quality=8 真 320k、flac quality=10 真无损、hires quality=14 真 Hi-Res；分档可用性会轮换风控，flac 档 quality=10 被风控时自动改试 quality=14）→ 讯飞思专用接口（无密钥通道，返回 128k 流，高音质请求自动降级；接口偶发抖动时源内最多重试 3 次）→ tang 接口（standard/hq/sq 三档，2026-12-14 起双出口超时、降为末位备线）
  *  酷我 kw：酷我官方 mobi 直连（国内出口；海外出口 407 地区限制）→ 星海后端（yy.kxwa.top → zrcdy 兜底，128k/320k/flac 三档，flac 为真无损）→ 念心 nxinxz 跳转线（128k/320k，验真后交付、短片段自动落汽水兜底；flac 档为短片段不接入）→ 海棠 kw.php（128k std / 320k hq，flac 档上限 320k 不接入）
  *  酷狗 kg：星海后端（yy.kxwa.top → zrcdy 兜底，均需自生成设备令牌，无密钥）
  *  咪咕 mg：oiapi 溯音咪咕（按歌名+歌手核对，只出 128k；2026-12-02/03 VPS/沙盒双出口验真：成都 Live 版 206 audio/mpeg 5195443 字节对 5:24 时长，七里香误配我的地盘被歌名核对拦下）→ 星海后端（yy.kxwa.top → zrcdy 兜底；上游 404 全灭）→ xcvts 关键词线（上游 502 不可用）
  *  五平台通用兜底：本线全灭时走汽水音乐（星海后端 qs.php 搜索 + /lx/api/?source=qs 取链，按歌名+歌手双重核对；最高约 260k，flac/hires 请求取 highest 档；返回星海后端代理的 302 跳转线，播放器自行跟随，源内按后端给出的码率×时长核对、短片段拒收）
+ *  2026-12-17 变更（vkeys 分档可用性轮换，VPS+沙盒双出口验真）：quality=6 由此前 code=110001 风控转为可用（127kbps、音频 206、5249755 字节 ID3 对 328s 真 128k），接入 tx 128k 档置于讯飞思之前（讯飞思当日间歇 522、tang 连断第四日）；quality=10 反转为 code=110001 风控（双出口复查一致），flac 档改为先试 quality=10、被风控自动改试 quality=14（4922kbps、202219368 字节 fLaC 真 Hi-Res，仍为无损交付）；quality=8/14 与此前一致全真，quality=13 仍 110000。同日星海 kg 上游回 403（昨日直出）、oiapi 咪咕连续第三日 code=-2，均由汽水兜底承接，链内已有兜底不另改。
  *  2026-12-15 变更（tang 连断第二日，VPS+沙盒双出口超时；新仓 zzy6-a/lx-source 小马music 揭示 vkeys quality 分档参数，VPS 出口验真）：tx 链重排——vkeys song/link 带 quality 分档置于讯飞思之前（320k quality=8 出 13124106 字节 ID3 对 328s 真 320k、flac quality=10 出 32010292 字节 fLaC、hires quality=14 出 202219368 字节 fLaC；128k quality=6 回 code=110001 账号风控、flac 备选 quality=13 回 110000，均不接入），tang 降为讯飞思之后的末位备线（恢复后仍可承接，不再让每次播放先等其 8 秒超时）；tx 320k 自此有真 320k 线（此前 tang hq/讯飞思实出约 192k）。同日 oiapi 咪咕取链回 code=-2「系统繁忙」（搜索列表正常），mg 128k 暂由汽水兜底承接；汽水搜歌/取链/音频复查正常。
  *  2026-12-08 变更（星海后端域名迁移，VPS 出口验真）：星海发布 v3.2.23，旧域名 yy1.zddyr.top / yy.zddyr.top 已被注册局封禁（今日起 NXDOMAIN，三域版本接口仅 zrcdy 回 v3.2.23）；新域 yy.kxwa.top 全线验真通过并接替——kg 320k 13124106 字节、kw 128k 4726871 / 320k 11816922 / flac 58614263 字节 audio/flac fLaC 魔数、qs highest 260167bps/10680201 字节，均与旧域数值一致（后端未变、只换域名）；zrcdy 保留作第二兜底（其 /lx/api/ 未授权日限额 10000 今日已用完、回 429）。mg 星海后端在新域仍 502 上游 404，仍由 oiapi 128k 承接。另：新仓 vafyl/lx06-music-source 的网易官方直连接口（enhance/player/url/v1）双出口回 200 但 url 为空（境外不出链），未验通、不吸收。
  *  2026-12-12 变更（吸收 Z聚合音源 2.1.0 三条线，VPS 出口验真）：tx 新增 vkeys.cn v1（api.vkeys.cn/music/tencent/song/link，code 0、4922kbps，音频 206、202219368 字节 fLaC，对 328s 真 Hi-Res；v2 geturl 当日仍 503，v1 只接 flac/hires 档）；kw 新增海棠 kw.php（musicapi.haitangw.net，std 4726871 字节、hq 11816922 字节，均为 206 ID3，与星海 kw 同大小；flac 档上限 320k 不接入）；wy 新增海棠 wy_song_kw（standard 5249611 字节、lossless 32260622 字节 fLaC，与 GD 同源文件；hq 档仅 481115 字节约 30 秒试听，明确不接入）。同日 GD 全线 521（取链与歌词/封面同挂，栖杰与海棠承接 128k/320k/flac）；汽水搜歌 10:02 曾双域 502/504、随后恢复（搜歌 n=8，zrcdy 的 qs.php 亦恢复）。
@@ -239,15 +240,17 @@ async function txXunhuisi(mid) {
   }
   throw lastErr;
 }
-const TX_VKEYS_QUALITY = { '320k': 8, 'flac': 10, 'hires': 14 };
+const TX_VKEYS_QUALITY = { '128k': [6], '320k': [8], 'flac': [10, 14], 'hires': [14] };
 async function txVkeysV1(mid, quality) {
-  const q = TX_VKEYS_QUALITY[quality];
-  if (!q) throw new Error('vkeys v1 不接此档');
-  const resp = await httpFetch('https://api.vkeys.cn/music/tencent/song/link?mid=' + encodeURIComponent(mid) + '&quality=' + q, { headers: { Referer: 'https://y.qq.com/' } });
-  const d = resp.body;
-  const u = d && d.data && d.data.url;
-  if (resp.statusCode !== 200 || !d || d.code !== 0 || typeof u !== 'string' || !/^https?:\/\//.test(u)) throw new Error('vkeys v1 无可用歌曲');
-  return u;
+  const tiers = TX_VKEYS_QUALITY[quality];
+  if (!tiers) throw new Error('vkeys v1 不接此档');
+  for (const q of tiers) {
+    const resp = await httpFetch('https://api.vkeys.cn/music/tencent/song/link?mid=' + encodeURIComponent(mid) + '&quality=' + q, { headers: { Referer: 'https://y.qq.com/' } });
+    const d = resp.body;
+    const u = d && d.data && d.data.url;
+    if (resp.statusCode === 200 && d && d.code === 0 && typeof u === 'string' && /^https?:\/\//.test(u)) return u;
+  }
+  throw new Error('vkeys v1 无可用歌曲');
 }
 function txCookieField(name) {
   if (!TX_COOKIE) return '';
@@ -477,7 +480,7 @@ function buildChain(source, info, quality) {
     case 'tx': {
       const chain = [];
       if (TX_COOKIE) chain.push({ key: 'tx-vkey', run: () => txVkey(id, quality) });
-      if (quality === '320k' || quality === 'flac' || quality === 'hires') chain.push({ key: 'tx-vkeys-v1', run: () => txVkeysV1(id, quality) });
+      chain.push({ key: 'tx-vkeys-v1', run: () => txVkeysV1(id, quality) });
       chain.push({ key: 'tx-xunhuisi', run: () => txXunhuisi(id) });
       chain.push({ key: 'tx-tang', run: () => txTang(id, quality) });
       chain.push({ key: 'qs-fallback', verify: false, run: () => qsFallback(info, quality) });
