@@ -1,8 +1,8 @@
 /*!
  * @name Dialen音源
  * @description 按平台实测优选的多线回退音源：每条播放链接交付前先验真（状态/类型/大小对时长），拒绝占位与试听片段
- * @version v1.0.13
- * @lastUpdate 2026-12-17
+ * @version v1.0.14
+ * @lastUpdate 2026-12-23
  * @author Dialen
  * @license 仅供学习交流，请支持正版
  *
@@ -12,7 +12,8 @@
  *  酷我 kw：酷我官方 mobi 直连（国内出口；海外出口 407 地区限制）→ 星海后端（yy.kxwa.top → zrcdy 兜底，128k/320k/flac 三档，flac 为真无损）→ 念心 nxinxz 跳转线（128k/320k，验真后交付、短片段自动落汽水兜底；flac 档为短片段不接入）→ 海棠 kw.php（128k std / 320k hq，flac 档上限 320k 不接入）
  *  酷狗 kg：星海后端（yy.kxwa.top → zrcdy 兜底，均需自生成设备令牌，无密钥）
  *  咪咕 mg：oiapi 溯音咪咕（按歌名+歌手核对，只出 128k；2026-12-02/03 VPS/沙盒双出口验真：成都 Live 版 206 audio/mpeg 5195443 字节对 5:24 时长，七里香误配我的地盘被歌名核对拦下）→ 星海后端（yy.kxwa.top → zrcdy 兜底；上游 404 全灭）→ xcvts 关键词线（上游 502 不可用）
- *  五平台通用兜底：本线全灭时走汽水音乐（星海后端 qs.php 搜索 + /lx/api/?source=qs 取链，按歌名+歌手双重核对；最高约 260k，flac/hires 请求取 highest 档；返回星海后端代理的 302 跳转线，播放器自行跟随，源内按后端给出的码率×时长核对、短片段拒收）
+ *  五平台通用兜底：本线全灭时走汽水音乐（星海后端 qs.php 搜索、按歌名+歌手双重核对；320k/flac/hires 优先 Luna 直连无损档，128k 优先星海 /lx/api/?source=qs 取链且交付前验流，任一失败互为回退）
+ *  2026-12-23 变更（汽水流代理失效 + Luna 直连接入，VPS+沙盒双出口验真）：星海 qs 取链仍回 highest 260167，但其 302 流代理 113.207.105.205:46000 双出口连接被拒，旧版 verify:false 会把死链直达播放器（mg 320k 当日只剩此线）；新仓 xiaohuozei999 合并源内宇宙音源 cosmic 揭示 Luna 直连形态——qs.php 搜得 track id 后经 beta-luna.douyin.com seo_track 取 vid、api-vehicle.volcengine.com 票据 codec_type=3 出全曲档位（成都 lossless flac 781756bps/32087468 字节 fLaC、medium m4a 65415bps/2685398 字节，晴天/七里香亦验真；track_v2 游客档只有 60 秒试听、明确不用）。320k/flac/hires 兜底改 Luna 无损优先，128k 仍星海 higher 优先但交付前验流、死链自动落 Luna medium。同日海棠 kw std/hq 与念心均只出 37895 字节短片段（验真拦截）、海棠 wy 三档连续第三日 404、讯飞思 522、tang 连断第十日、oiapi 咪咕连续第九日系统繁忙，主链均有承接不另改。
  *  2026-12-17 变更（vkeys 分档可用性轮换，VPS+沙盒双出口验真）：quality=6 由此前 code=110001 风控转为可用（127kbps、音频 206、5249755 字节 ID3 对 328s 真 128k），接入 tx 128k 档置于讯飞思之前（讯飞思当日间歇 522、tang 连断第四日）；quality=10 反转为 code=110001 风控（双出口复查一致），flac 档改为先试 quality=10、被风控自动改试 quality=14（4922kbps、202219368 字节 fLaC 真 Hi-Res，仍为无损交付）；quality=8/14 与此前一致全真，quality=13 仍 110000。同日星海 kg 上游回 403（昨日直出）、oiapi 咪咕连续第三日 code=-2，均由汽水兜底承接，链内已有兜底不另改。
  *  2026-12-15 变更（tang 连断第二日，VPS+沙盒双出口超时；新仓 zzy6-a/lx-source 小马music 揭示 vkeys quality 分档参数，VPS 出口验真）：tx 链重排——vkeys song/link 带 quality 分档置于讯飞思之前（320k quality=8 出 13124106 字节 ID3 对 328s 真 320k、flac quality=10 出 32010292 字节 fLaC、hires quality=14 出 202219368 字节 fLaC；128k quality=6 回 code=110001 账号风控、flac 备选 quality=13 回 110000，均不接入），tang 降为讯飞思之后的末位备线（恢复后仍可承接，不再让每次播放先等其 8 秒超时）；tx 320k 自此有真 320k 线（此前 tang hq/讯飞思实出约 192k）。同日 oiapi 咪咕取链回 code=-2「系统繁忙」（搜索列表正常），mg 128k 暂由汽水兜底承接；汽水搜歌/取链/音频复查正常。
  *  2026-12-08 变更（星海后端域名迁移，VPS 出口验真）：星海发布 v3.2.23，旧域名 yy1.zddyr.top / yy.zddyr.top 已被注册局封禁（今日起 NXDOMAIN，三域版本接口仅 zrcdy 回 v3.2.23）；新域 yy.kxwa.top 全线验真通过并接替——kg 320k 13124106 字节、kw 128k 4726871 / 320k 11816922 / flac 58614263 字节 audio/flac fLaC 魔数、qs highest 260167bps/10680201 字节，均与旧域数值一致（后端未变、只换域名）；zrcdy 保留作第二兜底（其 /lx/api/ 未授权日限额 10000 今日已用完、回 429）。mg 星海后端在新域仍 502 上游 404，仍由 oiapi 128k 承接。另：新仓 vafyl/lx06-music-source 的网易官方直连接口（enhance/player/url/v1）双出口回 200 但 url 为空（境外不出链），未验通、不吸收。
@@ -411,14 +412,59 @@ function qsNorm(s) {
     .replace(/[\s()\[\]（）【】·\-_.,!！，。、'"“”‘’~～:：;；/\\|]/g, '')
     .toLowerCase();
 }
+async function qsLunaDirect(hit, info, quality) {
+  const page = await httpFetch('https://beta-luna.douyin.com/luna/h5/seo_track?track_id=' + encodeURIComponent(String(hit.id)) + '&device_platform=web');
+  const track = page.body && page.body.seo_track && page.body.seo_track.track;
+  if (page.statusCode !== 200 || !track || !track.vid) throw new Error('汽水 Luna 无资源编号');
+  const ticket = await httpFetch('https://api-vehicle.volcengine.com/v1/video/url?video_id=' + encodeURIComponent(track.vid) + '&codec_type=3&format_type=0', {
+    headers: { 'User-Agent': 'okhttp/3.12.13', Accept: 'application/json' },
+  });
+  const data = ticket.body && ticket.body.data;
+  if (ticket.statusCode !== 200 || !data || !data.video_model) throw new Error('汽水 Luna 票据失败');
+  const model = typeof data.video_model === 'string' ? JSON.parse(data.video_model) : data.video_model;
+  const tracks = Array.isArray(model.video_list) ? model.video_list : Object.values(model.video_list || {});
+  const urls = Array.isArray(data.video_list) ? data.video_list : Object.values(data.video_list || {});
+  if (!tracks.length || tracks.length !== urls.length) throw new Error('汽水 Luna 无音频档位');
+  const sec = Number(hit.duration) / 1000 || durationSec(info);
+  const usable = tracks
+    .map((t, i) => ({ t, url: urls[i] && (urls[i].main_url || urls[i].backup_url) }))
+    .filter((x) => x.url && !x.t.encryption_method)
+    .filter((x) => !sec || !x.t.size || x.t.size >= Math.max(128000, sec * 3000));
+  if (!usable.length) throw new Error('汽水 Luna 只有短片段或加密音频');
+  usable.sort((a, b) => (Number(b.t.bitrate) || 0) - (Number(a.t.bitrate) || 0));
+  const pick = quality === '128k'
+    ? (usable.find((x) => x.t.vtype === 'm4a') || usable[usable.length - 1])
+    : usable[0];
+  return verifyUrl(pick.url, info);
+}
+async function qsXinghaiPlay(host, hit, info, quality) {
+  const name = (info.name || '').trim();
+  const singer = (info.singer || '').trim();
+  const qsQuality = QS_QUALITY_MAP[quality] || 'highest';
+  const pResp = await httpFetch(`https://${host}/lx/api/?source=qs&quality=` + encodeURIComponent(qsQuality) + '&songmid=' + encodeURIComponent(String(hit.id)) + '&name=' + encodeURIComponent(name) + '&singer=' + encodeURIComponent(singer), {
+    headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.11' },
+  });
+  const d = pResp.body;
+  const url = d && (d.url || (d.data && d.data.url));
+  if (pResp.statusCode !== 200 || !d || d.code !== 200 || typeof url !== 'string' || !/^https?:\/\//.test(url)) {
+    throw new Error('汽水取链失败' + (d && d.msg ? ': ' + d.msg : ''));
+  }
+  const bitrate = Number(d.bitrate || (d.data && d.data.bitrate) || 0);
+  const sec = Number(hit.duration) / 1000 || durationSec(info);
+  if (bitrate > 0 && sec > 0 && (bitrate / 8) * sec < Math.max(128000, sec * 3000)) {
+    throw new Error('汽水返回的是短片段或占位文件');
+  }
+  return verifyUrl(url, info);
+}
 async function qsFallback(info, quality) {
   const name = (info.name || '').trim();
   const singer = (info.singer || '').trim();
   if (!name) throw new Error('汽水兜底缺少歌名');
-  const qsQuality = QS_QUALITY_MAP[quality] || 'highest';
   const wantName = qsNorm(name);
   const wantSinger = qsNorm(singer);
   const wantSec = durationSec(info);
+  let hit = null;
+  let hitHost = null;
   let lastErr = null;
   for (const host of QS_HOSTS) {
     try {
@@ -436,24 +482,23 @@ async function qsFallback(info, quality) {
         return true;
       });
       if (!matched.length) throw new Error('汽水搜索未命中同名歌曲');
-      const hit = matched.find((it) => {
+      hit = matched.find((it) => {
         const sec = Number(it.duration) / 1000;
         return !wantSec || !sec || Math.abs(sec - wantSec) <= 30;
       }) || matched[0];
-      const pResp = await httpFetch(`https://${host}/lx/api/?source=qs&quality=` + encodeURIComponent(qsQuality) + '&songmid=' + encodeURIComponent(String(hit.id)) + '&name=' + encodeURIComponent(name) + '&singer=' + encodeURIComponent(singer), {
-        headers: { 'User-Agent': 'lx-music', 'X-Token': xhToken(), 'X-Client': 'MultiLineSource/v1.0.11' },
-      });
-      const d = pResp.body;
-      const url = d && (d.url || (d.data && d.data.url));
-      if (pResp.statusCode !== 200 || !d || d.code !== 200 || typeof url !== 'string' || !/^https?:\/\//.test(url)) {
-        throw new Error('汽水取链失败' + (d && d.msg ? ': ' + d.msg : ''));
-      }
-      const bitrate = Number(d.bitrate || (d.data && d.data.bitrate) || 0);
-      const sec = Number(hit.duration) / 1000 || wantSec;
-      if (bitrate > 0 && sec > 0 && (bitrate / 8) * sec < Math.max(128000, sec * 3000)) {
-        throw new Error('汽水返回的是短片段或占位文件');
-      }
-      return url;
+      hitHost = host;
+      break;
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  if (!hit) throw new Error('汽水兜底不可用' + (lastErr ? '：' + lastErr.message : ''));
+  const attempts = quality === '128k'
+    ? [() => qsXinghaiPlay(hitHost, hit, info, quality), () => qsLunaDirect(hit, info, quality)]
+    : [() => qsLunaDirect(hit, info, quality), () => qsXinghaiPlay(hitHost, hit, info, quality)];
+  for (const run of attempts) {
+    try {
+      return await run();
     } catch (e) {
       lastErr = e;
     }
