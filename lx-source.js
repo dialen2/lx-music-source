@@ -1,13 +1,14 @@
 /*!
  * @name Dialen音源
  * @description 按平台实测优选的多线回退音源：每条播放链接交付前先验真（状态/类型/大小对时长），拒绝占位与试听片段
- * @version v1.0.14
- * @lastUpdate 2026-12-23
+ * @version v1.0.15
+ * @lastUpdate 2026-12-26
  * @author Dialen
  * @license 仅供学习交流，请支持正版
  *
  * 线路构成（2026-12-04 实测优选）：
- *  网易 wy：GD Studio → 栖杰 Meting（128k/320k，302 跳转官方 CDN）→ 海棠 wy_song_kw（128k standard / flac·hires lossless，hq 档为 30 秒试听不接入）→ oiapi（128k/320k）→ 青椒 Song_V1；歌词/封面走 GD
+ *  网易 wy：GD Studio → 栖杰 Meting（128k/320k，302 跳转官方 CDN）→ 海棠 wy_song_kw（128k standard / flac·hires lossless，hq 档为 30 秒试听不接入）→ oiapi（128k/320k）→ 青椒 Song_V1；歌词走 GD、失败落栖杰 Meting lrc，封面走 GD、失败落歌曲自带 img
+ *  2026-12-26 变更（GD 全线 521，VPS+沙盒双出口复查一致）：GD 取链四档与歌词/封面同回 521（源站宕机，12-12 曾同款后恢复）；wy 128k/320k 由栖杰承接（5249611/13123962 字节）、flac/hires 由汽水 Luna 无损兜底承接，整链 14/14 可播，唯歌词/封面此前只走 GD、无兜底而全挂。本版给歌词加栖杰 Meting type=lrc 兜底（实测出真歌词、带时间戳校验）、封面加 musicInfo.img 兜底。同日 vkeys 分档再轮换（q6 转 code=110001 风控、q10 恢复，q8/q10/q14 全真，tx 128k 由讯飞思承接）、星海 qs 流代理音频探活再超时（搜歌/取链正常、Luna 双档全真承接）、海棠 wy 三档连续第六日 404、oiapi 咪咕连续第十二日不可用（今日 status=503 code=-10014）、tang 连断第十三日、讯飞思 VPS 今日 522（沙盒桩仍出 C600），均有链内承接不另改。
  *  QQ  tx：填入自己的 QQ 音乐 Cookie 时优先走官方 vkey 出票（支持高音质，失败自动回退）→ vkeys.cn song/link 分档（128k quality=6、320k quality=8 真 320k、flac quality=10 真无损、hires quality=14 真 Hi-Res；分档可用性会轮换风控，flac 档 quality=10 被风控时自动改试 quality=14）→ 讯飞思专用接口（无密钥通道，返回 128k 流，高音质请求自动降级；接口偶发抖动时源内最多重试 3 次）→ tang 接口（standard/hq/sq 三档，2026-12-14 起双出口超时、降为末位备线）
  *  酷我 kw：酷我官方 mobi 直连（国内出口；海外出口 407 地区限制）→ 星海后端（yy.kxwa.top → zrcdy 兜底，128k/320k/flac 三档，flac 为真无损）→ 念心 nxinxz 跳转线（128k/320k，验真后交付、短片段自动落汽水兜底；flac 档为短片段不接入）→ 海棠 kw.php（128k std / 320k hq，flac 档上限 320k 不接入）
  *  酷狗 kg：星海后端（yy.kxwa.top → zrcdy 兜底，均需自生成设备令牌，无密钥）
@@ -170,6 +171,32 @@ async function wyGDText(id, type) {
   const resp = await httpFetch(`${GD_BASE}&types=${type}&source=netease&id=${encodeURIComponent(id)}`, { headers: { 'User-Agent': 'LX-Music-Mobile' } });
   if (resp.statusCode !== 200 || !resp.body) throw new Error('GD ' + type + ' 失败');
   return resp.body;
+}
+async function wyLyric(id) {
+  try {
+    const data = await wyGDText(id, 'lyric');
+    if (data.lyric) return { lyric: data.lyric, tlyric: data.tlyric || '', rlyric: '', lxlyric: '' };
+    throw new Error('GD lyric 为空');
+  } catch (e) {
+    const resp = await httpFetch('https://api.qijieya.cn/meting/?server=netease&type=lrc&id=' + encodeURIComponent(id));
+    const text = typeof resp.body === 'string' ? resp.body : '';
+    if (resp.statusCode !== 200 || !/\[\d{2}:\d{2}/.test(text)) throw new Error('歌词不可用：' + e.message);
+    return { lyric: text, tlyric: '', rlyric: '', lxlyric: '' };
+  }
+}
+async function wyPic(id, info) {
+  try {
+    const data = await wyGDText(id, 'pic');
+    if (data.url) return data.url;
+    throw new Error('GD pic 为空');
+  } catch (e) {
+    if (typeof info.img === 'string' && /^https?:\/\//.test(info.img)) return info.img;
+    const resp = await httpFetch('https://music.163.com/api/song/detail/?id=' + encodeURIComponent(id) + '&ids=[' + encodeURIComponent(id) + ']', { headers: { Referer: 'https://music.163.com/' } });
+    const song = resp.body && Array.isArray(resp.body.songs) && resp.body.songs[0];
+    const url = song && song.album && song.album.picUrl;
+    if (resp.statusCode !== 200 || typeof url !== 'string' || !/^https?:\/\//.test(url)) throw e;
+    return url;
+  }
 }
 async function songV1(base, id, quality) {
   const level = LEVEL_MAP[quality] || 'exhigh';
@@ -610,12 +637,10 @@ on(EVENT_NAMES.request, async ({ action, source, info }) => {
     return resolveMusicUrl(source, musicInfo, info.type || '128k');
   }
   if (source === 'wy' && action === 'lyric') {
-    const data = await wyGDText(getId('wy', musicInfo), 'lyric');
-    return { lyric: data.lyric || '', tlyric: data.tlyric || '', rlyric: '', lxlyric: '' };
+    return wyLyric(getId('wy', musicInfo));
   }
   if (source === 'wy' && action === 'pic') {
-    const data = await wyGDText(getId('wy', musicInfo), 'pic');
-    return data.url || null;
+    return wyPic(getId('wy', musicInfo), musicInfo);
   }
   throw new Error(`不支持的操作: ${action}`);
 });
